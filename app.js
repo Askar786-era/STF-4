@@ -225,75 +225,172 @@ if (searchForm) {
         }
     });
 }
-// Chat System
+
+// ─── SMS Messenger (Custom Text by Receiver) ────────────────────────────────
 function openChat(phone, name) {
-    let chatBox = document.getElementById('globalChatBox');
-    if (!chatBox) {
-        chatBox = document.createElement('div');
-        chatBox.id = 'globalChatBox';
-        chatBox.style = `
-            position: fixed; bottom: 20px; right: 20px; 
-            background: white; width: 300px; border-radius: 15px;
-            box-shadow: 0 10px 30px rgba(0,0,0,0.3); z-index: 10001;
-            display: flex; flex-direction: column; overflow: hidden;
-            font-family: sans-serif; border: 1px solid #cc0000;
+    // Remove existing box to refresh for new donor
+    const existing = document.getElementById('globalChatBox');
+    if (existing) existing.remove();
+
+    // Inject animation styles once
+    if (!document.getElementById('chatBoxStyle')) {
+        const style = document.createElement('style');
+        style.id = 'chatBoxStyle';
+        style.innerHTML = `
+            @keyframes chatSlideUp {
+                from { transform: translateY(60px); opacity: 0; }
+                to   { transform: translateY(0);    opacity: 1; }
+            }
+            #globalChatBox { animation: chatSlideUp 0.3s ease; }
+            #chatInput:focus { outline: none; border-color: #cc0000 !important; box-shadow: 0 0 0 2px rgba(204,0,0,0.15); }
+            .chip-btn {
+                padding: 5px 12px; border-radius: 20px; border: 1px solid #cc0000;
+                background: white; color: #cc0000; font-size: 12px; cursor: pointer;
+                white-space: nowrap; transition: all 0.2s;
+            }
+            .chip-btn:hover { background: #cc0000; color: white; }
+            #sendSmsBtn { transition: background 0.2s; }
+            #sendSmsBtn:hover { background: #aa0000 !important; }
+            #sendSmsBtn:disabled { background: #aaa !important; cursor: not-allowed; }
         `;
-        document.body.appendChild(chatBox);
+        document.head.appendChild(style);
     }
-    
-    chatBox.style.display = 'flex';
+
+    const chatBox = document.createElement('div');
+    chatBox.id = 'globalChatBox';
+    chatBox.style.cssText = `
+        position: fixed; bottom: 20px; right: 20px;
+        background: white; width: 320px; border-radius: 18px;
+        box-shadow: 0 15px 40px rgba(0,0,0,0.25); z-index: 10001;
+        display: flex; flex-direction: column; overflow: hidden;
+        font-family: 'Segoe UI', sans-serif; border: 1px solid #e0e0e0;
+    `;
+
     chatBox.innerHTML = `
-        <div style="background:#cc0000; color:white; padding:15px; display:flex; justify-content:space-between; align-items:center;">
-            <span>SMS Writer: ${name}</span>
-            <button onclick="document.getElementById('globalChatBox').style.display='none'" style="background:none; border:none; color:white; cursor:pointer; font-size:18px;">✕</button>
+        <!-- Header -->
+        <div style="background: linear-gradient(135deg,#cc0000,#e03030); color:white; padding:14px 16px; display:flex; justify-content:space-between; align-items:center;">
+            <div style="display:flex; align-items:center; gap:10px;">
+                <div style="width:36px;height:36px;background:rgba(255,255,255,0.25);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:18px;">💬</div>
+                <div>
+                    <div style="font-weight:700; font-size:14px;">SMS to ${name}</div>
+                    <div style="font-size:11px; opacity:0.85;">Message will be sent to their phone</div>
+                </div>
+            </div>
+            <button onclick="document.getElementById('globalChatBox').remove()"
+                style="background:rgba(255,255,255,0.2); border:none; color:white; width:28px; height:28px; border-radius:50%; cursor:pointer; font-size:16px; display:flex; align-items:center; justify-content:center;">✕</button>
         </div>
-        <div id="chatMessages" style="height:200px; overflow-y:auto; padding:15px; font-size:14px; background:#f9f9f9;">
-            <p style="color:#666; font-size:12px; text-align:center;">Messages are sent as SMS directly to the donor's phone.</p>
+
+        <!-- Message Log -->
+        <div id="chatMessages" style="height:180px; overflow-y:auto; padding:14px; font-size:13px; background:#fafafa; display:flex; flex-direction:column; gap:8px;">
+            <div style="text-align:center; color:#999; font-size:11px; padding:6px 12px; background:#f0f0f0; border-radius:20px; margin:auto;">
+                📱 Type your custom message below and hit Send
+            </div>
         </div>
-        <div style="padding:10px; background:#eee; display:flex; gap:5px; overflow-x:auto; white-space:nowrap;">
-            <button onclick="document.getElementById('chatInput').value='URGENT: I need blood!'" style="padding:5px 10px; border-radius:15px; border:1px solid #ccc; background:white; font-size:12px; cursor:pointer;">Urgent Need</button>
-            <button onclick="document.getElementById('chatInput').value='Are you available to donate today?'" style="padding:5px 10px; border-radius:15px; border:1px solid #ccc; background:white; font-size:12px; cursor:pointer;">Availability</button>
-            <button onclick="document.getElementById('chatInput').value='Please call me back ASAP.'" style="padding:5px 10px; border-radius:15px; border:1px solid #ccc; background:white; font-size:12px; cursor:pointer;">Call me</button>
+
+        <!-- Quick Suggestion Chips -->
+        <div style="padding:8px 10px; background:#fff3f3; display:flex; gap:6px; overflow-x:auto; border-top:1px solid #f0e0e0;">
+            <button class="chip-btn" onclick="setSmsText('URGENT: I need blood! Please help.')">🚨 Urgent Need</button>
+            <button class="chip-btn" onclick="setSmsText('Are you available to donate blood today?')">🩸 Availability</button>
+            <button class="chip-btn" onclick="setSmsText('Please call me back as soon as possible.')">📞 Call Me</button>
+            <button class="chip-btn" onclick="setSmsText('Thank you for registering as a donor!')">🙏 Thank You</button>
         </div>
-        <div style="padding:10px; display:flex; gap:5px; background:white;">
-            <input type="text" id="chatInput" placeholder="Write SMS..." style="flex:1; padding:8px; border:1px solid #ddd; border-radius:5px;">
-            <button onclick="sendChatMessage('${phone}')" style="background:#cc0000; color:white; border:none; padding:8px 12px; border-radius:5px; cursor:pointer;">Send</button>
+
+        <!-- Text Input Area -->
+        <div style="padding:10px 12px; background:white; border-top:1px solid #eee;">
+            <textarea id="chatInput"
+                placeholder="Write your message here... (any text you want)"
+                maxlength="160"
+                rows="3"
+                style="width:100%; padding:10px; border:1.5px solid #ddd; border-radius:10px; font-size:13px;
+                       font-family:inherit; resize:none; box-sizing:border-box; line-height:1.4;"
+                oninput="document.getElementById('charCount').innerText = 160 - this.value.length + ' chars left'"
+                onkeydown="if(event.ctrlKey && event.key==='Enter'){ sendChatMessage('${phone}'); }">
+            </textarea>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px;">
+                <span id="charCount" style="font-size:11px; color:#999;">160 chars left</span>
+                <button id="sendSmsBtn" onclick="sendChatMessage('${phone}')"
+                    style="background:#cc0000; color:white; border:none; padding:9px 20px;
+                           border-radius:10px; cursor:pointer; font-size:13px; font-weight:600; display:flex; align-items:center; gap:6px;">
+                    📤 Send SMS
+                </button>
+            </div>
+            <div style="text-align:center; font-size:10px; color:#bbb; margin-top:4px;">Ctrl + Enter to send quickly</div>
         </div>
     `;
+
+    document.body.appendChild(chatBox);
+    setTimeout(() => document.getElementById('chatInput').focus(), 100);
 }
 
+function setSmsText(text) {
+    const input = document.getElementById('chatInput');
+    if (input) {
+        input.value = text;
+        input.focus();
+        document.getElementById('charCount').innerText = (160 - text.length) + ' chars left';
+    }
+}
 
 async function sendChatMessage(phone) {
     const input = document.getElementById('chatInput');
+    const sendBtn = document.getElementById('sendSmsBtn');
     const message = input.value.trim();
-    if (!message) return;
+
+    if (!message) {
+        input.style.border = '1.5px solid #cc0000';
+        input.placeholder = '⚠ Please write a message first!';
+        setTimeout(() => {
+            input.style.border = '1.5px solid #ddd';
+            input.placeholder = 'Write your message here...';
+        }, 2000);
+        return;
+    }
+
+    // Disable button while sending
+    sendBtn.disabled = true;
+    sendBtn.innerHTML = '⏳ Sending...';
 
     const chatMessages = document.getElementById('chatMessages');
-    const myMsg = document.createElement('p');
-    myMsg.innerHTML = `<strong>You:</strong> ${message}`;
+
+    // Show sent bubble
+    const myMsg = document.createElement('div');
+    myMsg.style.cssText = 'background:#cc0000; color:white; padding:8px 12px; border-radius:14px 14px 4px 14px; font-size:13px; max-width:85%; align-self:flex-end;';
+    myMsg.innerHTML = `<div>${message}</div><div style="font-size:10px;opacity:0.75;margin-top:3px;">You • Just now</div>`;
     chatMessages.appendChild(myMsg);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+
     input.value = '';
+    document.getElementById('charCount').innerText = '160 chars left';
 
     try {
         const res = await fetch(`${BASE_URL}/messages/send`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                donorPhone: phone,
-                message: message,
-                senderName: 'Recipient'
-            })
+            body: JSON.stringify({ donorPhone: phone, message, senderName: 'Recipient' })
         });
-        
-        if (res.ok) {
-            const systemMsg = document.createElement('p');
-            systemMsg.style.color = 'green';
-            systemMsg.style.fontSize = '12px';
-            systemMsg.innerHTML = `✓ Message sent to donor via SMS.`;
-            chatMessages.appendChild(systemMsg);
-            chatMessages.scrollTop = chatMessages.scrollHeight;
+
+        const data = await res.json();
+        const statusMsg = document.createElement('div');
+        statusMsg.style.cssText = 'text-align:center; font-size:11px; color:#4caf50; padding:4px 8px; background:#f0fff0; border-radius:20px; align-self:center;';
+
+        if (res.ok && data.success) {
+            const provider = data.result && data.result.provider ? ` via ${data.result.provider}` : '';
+            statusMsg.innerHTML = `✅ SMS delivered${provider}`;
+        } else {
+            statusMsg.style.color = '#f44336';
+            statusMsg.style.background = '#fff0f0';
+            statusMsg.innerHTML = `❌ Could not send SMS. Try again.`;
         }
+        chatMessages.appendChild(statusMsg);
+        chatMessages.scrollTop = chatMessages.scrollHeight;
     } catch (err) {
-        console.error('Error sending SMS:', err);
+        const errMsg = document.createElement('div');
+        errMsg.style.cssText = 'text-align:center; font-size:11px; color:#f44336;';
+        errMsg.innerText = '❌ Network error. Please check connection.';
+        chatMessages.appendChild(errMsg);
+    } finally {
+        sendBtn.disabled = false;
+        sendBtn.innerHTML = '📤 Send SMS';
+        input.focus();
     }
 }

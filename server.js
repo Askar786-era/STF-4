@@ -212,5 +212,52 @@ app.post('/api/messages/send', async (req, res) => {
     res.json({ success: true, result });
 });
 
+// Broadcast SMS to ALL donors in a district matching blood group
+app.post('/api/messages/broadcast', async (req, res) => {
+    const { bloodGroup, city, state, zipCode, message } = req.body;
+
+    if (!bloodGroup || !message) {
+        return res.status(400).json({ success: false, error: 'bloodGroup and message are required.' });
+    }
+
+    // Build query to find all matching donors in the district
+    let query = { bloodGroup };
+    if (city)    query.city    = { $regex: new RegExp(city, 'i') };
+    if (state)   query.state   = { $regex: new RegExp(state, 'i') };
+    if (zipCode) query.zipCode = zipCode;
+
+    const donors = await Donor.find(query).select('phone fullName');
+
+    if (donors.length === 0) {
+        return res.json({ success: true, sent: 0, total: 0, message: 'No donors found in this district.' });
+    }
+
+    // Send SMS to all matching donors (sequentially to avoid rate limits)
+    let sentCount = 0;
+    for (const donor of donors) {
+        try {
+            const result = await sendSMS(donor.phone, message);
+            if (result && result.success) {
+                sentCount++;
+                console.log(`📢 [BROADCAST] SMS sent to ${donor.fullName} (${donor.phone})`);
+            }
+        } catch (err) {
+            console.error(`❌ [BROADCAST] Failed to send to ${donor.phone}:`, err.message);
+        }
+    }
+
+    // Update livesSaved stat
+    const stat = await Stats.findOneAndUpdate(
+        { key: 'livesSaved' },
+        { $inc: { value: sentCount } },
+        { upsert: true, new: true }
+    );
+    io.emit('globalStatsUpdate', { livesSaved: stat.value });
+
+    console.log(`📢 [BROADCAST COMPLETE] Sent ${sentCount}/${donors.length} SMS for blood group ${bloodGroup} in ${city || state || 'district'}`);
+    res.json({ success: true, sent: sentCount, total: donors.length });
+});
+
+
 const PORT = process.env.PORT || 5000;
 server.listen(PORT, () => console.log(`🚀 Server running on http://localhost:${PORT}`));

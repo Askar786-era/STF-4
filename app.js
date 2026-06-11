@@ -193,6 +193,31 @@ if (searchForm) {
 
             // High Performance Fragment Rendering
             const fragment = document.createDocumentFragment();
+
+            // ── Broadcast Banner ──────────────────────────────────────────────
+            const broadcastBanner = document.createElement('div');
+            broadcastBanner.style.cssText = `
+                background: linear-gradient(135deg,#cc0000,#e03030);
+                color: white; border-radius: 14px; padding: 16px 20px;
+                margin-bottom: 16px; display: flex; justify-content: space-between;
+                align-items: center; gap: 12px; box-shadow: 0 4px 15px rgba(204,0,0,0.25);
+            `;
+            broadcastBanner.innerHTML = `
+                <div>
+                    <div style="font-weight:700; font-size:15px;">📢 Alert ALL ${donors.length} Donors in ${city || state || 'this district'}</div>
+                    <div style="font-size:12px; opacity:0.9; margin-top:3px;">Send one SMS to every matching ${bloodGroup} donor in this district at once</div>
+                </div>
+                <button id="broadcastBtn"
+                    onclick="broadcastSMS('${bloodGroup}','${city}','${state}','${zipCode}')"
+                    style="background:white; color:#cc0000; border:none; padding:10px 18px;
+                           border-radius:10px; font-weight:700; font-size:13px; cursor:pointer;
+                           white-space:nowrap; box-shadow:0 2px 8px rgba(0,0,0,0.15);">
+                    📤 Send to All
+                </button>
+            `;
+            fragment.appendChild(broadcastBanner);
+            // ─────────────────────────────────────────────────────────────────
+
             const title = document.createElement('h3');
             title.innerText = `Found ${donors.length} Matching Donors:`;
             title.style.marginBottom = '15px';
@@ -224,6 +249,107 @@ if (searchForm) {
             resultsEl.innerHTML = '<p style="color:red;">Error connecting to server.</p>';
         }
     });
+}
+
+// ─── Broadcast SMS to ALL donors in a district ───────────────────────────────
+async function broadcastSMS(bloodGroup, city, state, zipCode) {
+    // Open a custom message box before sending
+    const existingModal = document.getElementById('broadcastModal');
+    if (existingModal) existingModal.remove();
+
+    if (!document.getElementById('broadcastModalStyle')) {
+        const s = document.createElement('style');
+        s.id = 'broadcastModalStyle';
+        s.innerHTML = `
+            @keyframes bModalIn { from{opacity:0;transform:scale(0.9)} to{opacity:1;transform:scale(1)} }
+            #broadcastModal { animation: bModalIn 0.25s ease; }
+        `;
+        document.head.appendChild(s);
+    }
+
+    const overlay = document.createElement('div');
+    overlay.id = 'broadcastModal';
+    overlay.style.cssText = `
+        position:fixed; inset:0; background:rgba(0,0,0,0.5);
+        z-index:20000; display:flex; align-items:center; justify-content:center; padding:20px;
+    `;
+    overlay.innerHTML = `
+        <div style="background:white; border-radius:20px; padding:28px; width:100%; max-width:420px;
+                    box-shadow:0 20px 60px rgba(0,0,0,0.3); font-family:'Segoe UI',sans-serif;">
+            <div style="display:flex; align-items:center; gap:12px; margin-bottom:16px;">
+                <div style="width:44px;height:44px;background:#ffe5e5;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:22px;">📢</div>
+                <div>
+                    <div style="font-weight:700;font-size:16px;color:#cc0000;">Broadcast Alert</div>
+                    <div style="font-size:12px;color:#666;">This message will go to ALL ${bloodGroup} donors in <strong>${city || state || 'this district'}</strong></div>
+                </div>
+            </div>
+            <textarea id="broadcastMsg"
+                placeholder="Type your broadcast message here... e.g. URGENT: Need ${bloodGroup} blood at XYZ Hospital, Krishnagiri. Please contact 9XXXXXXXXX."
+                maxlength="160" rows="4"
+                style="width:100%;padding:12px;border:1.5px solid #ddd;border-radius:12px;
+                       font-size:13px;font-family:inherit;resize:none;box-sizing:border-box;"
+                oninput="document.getElementById('bCharCount').innerText = 160 - this.value.length + ' chars left'">
+            </textarea>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;">
+                <span id="bCharCount" style="font-size:11px;color:#999;">160 chars left</span>
+                <span style="font-size:11px;color:#888;">Sending to all donors in district</span>
+            </div>
+            <div style="display:flex;gap:10px;margin-top:16px;">
+                <button onclick="document.getElementById('broadcastModal').remove()"
+                    style="flex:1;padding:12px;border:1.5px solid #ddd;background:white;border-radius:10px;cursor:pointer;font-size:14px;">Cancel</button>
+                <button id="confirmBroadcastBtn"
+                    onclick="confirmBroadcast('${bloodGroup}','${city}','${state}','${zipCode}')"
+                    style="flex:2;padding:12px;background:#cc0000;color:white;border:none;border-radius:10px;
+                           cursor:pointer;font-size:14px;font-weight:700;">📤 Send to All Donors</button>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(overlay);
+    setTimeout(() => document.getElementById('broadcastMsg').focus(), 100);
+}
+
+async function confirmBroadcast(bloodGroup, city, state, zipCode) {
+    const msgEl = document.getElementById('broadcastMsg');
+    const btn = document.getElementById('confirmBroadcastBtn');
+    const message = msgEl.value.trim();
+
+    if (!message) {
+        msgEl.style.border = '1.5px solid #cc0000';
+        msgEl.placeholder = '⚠ Please type your message first!';
+        setTimeout(() => { msgEl.style.border = '1.5px solid #ddd'; }, 2000);
+        return;
+    }
+
+    btn.disabled = true;
+    btn.innerHTML = '⏳ Sending to all donors...';
+
+    try {
+        const res = await fetch(`${BASE_URL}/messages/broadcast`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ bloodGroup, city, state, zipCode, message })
+        });
+        const data = await res.json();
+
+        document.getElementById('broadcastModal').remove();
+
+        // Show result toast
+        const toast = document.createElement('div');
+        toast.style.cssText = `
+            position:fixed; bottom:30px; left:50%; transform:translateX(-50%);
+            background:#1b5e20; color:white; padding:14px 28px; border-radius:30px;
+            font-size:14px; font-weight:600; z-index:20001;
+            box-shadow:0 8px 25px rgba(0,0,0,0.3);
+            animation: bModalIn 0.3s ease;
+        `;
+        toast.innerHTML = `✅ SMS sent to ${data.sent} of ${data.total} donors in the district!`;
+        document.body.appendChild(toast);
+        setTimeout(() => toast.remove(), 5000);
+    } catch (err) {
+        btn.disabled = false;
+        btn.innerHTML = '📤 Send to All Donors';
+        alert('Network error. Please try again.');
+    }
 }
 
 // ─── SMS Messenger (Custom Text by Receiver) ────────────────────────────────
